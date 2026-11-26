@@ -43,10 +43,10 @@ Wraps the normal search behind an LLM agent loop.
 - Externally: same API as normal search (keyword in, ranked results out)
 - Internally:
   - The agent receives the original query
-  - Has access to a tool that wraps the normal search function
-  - Runs an agentic loop: issues keyword searches, inspects results, refines queries
-  - Synthesizes a final ranked result list from what it finds
-- The agent is free to issue multiple searches, rewrite queries, filter, rerank, etc.
+  - Has access to a tool that wraps the normal search function in src/search_agent/search.py
+  - Runs an agentic loop: issues a keyword search and returns the product_ids that it thinks are relevant
+  - The wrapping function will assemble ranked list of results that look like that normal search API
+- The agent will be based on the OpenAI Agent library, so feel free to look up the documentation online. 
 
 ### 3. NDCG Evaluation Harness
 

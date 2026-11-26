@@ -24,7 +24,6 @@ def idcg_max(max_grade=2, k=10):
     gains = rank_discounts * numerator
     return np.sum(gains)
 
-
 def grade_results(
     judgments: pd.DataFrame, search_results: pd.DataFrame, max_grade=None, k=10
 ) -> pd.DataFrame:

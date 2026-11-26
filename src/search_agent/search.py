@@ -97,6 +97,7 @@ def search(query: str, index: pd.DataFrame, k: int = 10) -> list[dict]:
 # ---------------------------------------------------------------------------
 
 if __name__ == "__main__":
+    # python -m search_agent.search
     print("Loading WANDS products...")
     products = load_products()
     print(f"Loaded {len(products):,} products.\n")

@@ -9,13 +9,11 @@ all tool calls and responses) as a single JSON line to logs/agent_trace.jsonl.
 """
 
 import json
-import os
-import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from dotenv import load_dotenv
 import pandas as pd
+from dotenv import load_dotenv
 
 load_dotenv()
 from agents import Agent, Runner, function_tool
@@ -25,12 +23,6 @@ from pydantic import BaseModel
 from search_agent.search import search as bm25_search
 
 LOGS_DIR = Path(__file__).parent.parent.parent / "logs"
-
-MAX_RETRIES = 3
-RETRY_BASE_DELAY = 1.0  # seconds; doubles each attempt (1s, 2s, 4s)
-
-# Default: OpenAI mini-tier model (override via `model=` or SEARCH_AGENT_MODEL).
-DEFAULT_AGENT_MODEL = "gpt-5.4-mini"
 
 # ---------------------------------------------------------------------------
 # Structured output schema
@@ -49,26 +41,12 @@ SYSTEM_PROMPT = """\
 You are a product search assistant. Given a user query, use the search tool \
 to find the most relevant products. You may search multiple times with \
 different keywords. When you are satisfied, return the product IDs of the \
-best matches in order from most to least relevant.
-
-Always make a single search first, and then based upon what you learned make a parallel search for the best next candidates.
+best matches in order from most to least relevant.\
 """
 
 
-def _resolve_model(model: str | None) -> str:
-    if model is not None:
-        return model
-    return os.environ.get("SEARCH_AGENT_MODEL", DEFAULT_AGENT_MODEL)
-
-
-def make_agent(index: pd.DataFrame, model: str | None = None) -> Agent:
-    """Build a search agent with a BM25 search tool backed by the given index.
-
-    Args:
-        index: Product DataFrame for BM25 search.
-        model: OpenAI model name. If omitted, uses env ``SEARCH_AGENT_MODEL`` or
-            ``DEFAULT_AGENT_MODEL`` (``gpt-4o-mini``).
-    """
+def make_agent(index: pd.DataFrame) -> Agent:
+    """Build a search agent with a BM25 search tool backed by the given index."""
 
     @function_tool
     def search_products(query: str) -> str:
@@ -80,18 +58,15 @@ def make_agent(index: pd.DataFrame, model: str | None = None) -> Agent:
         results = bm25_search(query, index, k=10)
         if not results:
             return "No results found."
-        lines = []
-        for r in results:
-            lines.append(f"product_id={r['product_id']} | {r['title']}")
-            lines.append(f"category: {r['category']}")
-            lines.append(r['description'])
-            lines.append("")
+        lines = [
+            f"product_id={r['product_id']} | {r['title']} | {r['category']} | {r['description']}"
+            for r in results
+        ]
         return "\n".join(lines)
 
     return Agent(
         name="ProductSearchAgent",
         instructions=SYSTEM_PROMPT,
-        model=_resolve_model(model),
         tools=[search_products],
         output_type=ProductRanking,
     )
@@ -166,9 +141,7 @@ def _print_trace(query: str, result) -> None:
 # Agentic search — same API as search.search()
 # ---------------------------------------------------------------------------
 
-def agent_search(
-    query: str, index: pd.DataFrame, k: int = 10, model: str | None = None
-) -> list[dict]:
+def agent_search(query: str, index: pd.DataFrame, k: int = 10) -> list[dict]:
     """Agentic BM25 search with the same return format as search.search().
 
     The agent may issue multiple searches internally before returning a ranked
@@ -179,30 +152,13 @@ def agent_search(
         query: keyword query string
         index: DataFrame with searcharray index columns (from build_index)
         k:     maximum number of results to return
-        model: LLM model id; same resolution as ``make_agent``.
 
     Returns:
         List of dicts with keys: product_id, title, description, category, score
         ordered by agent-ranked relevance.
     """
-    agent = make_agent(index, model=model)
-
-    last_exc: Exception | None = None
-    for attempt in range(MAX_RETRIES):
-        try:
-            result = Runner.run_sync(agent, query)
-            break
-        except Exception as exc:
-            last_exc = exc
-            if attempt < MAX_RETRIES - 1:
-                delay = RETRY_BASE_DELAY * (2 ** attempt)
-                print(f"  [retry {attempt + 1}/{MAX_RETRIES}] {exc} — retrying in {delay:.0f}s...")
-                time.sleep(delay)
-    else:
-        raise RuntimeError(
-            f"agent_search failed after {MAX_RETRIES} retries for query {query!r}"
-        ) from last_exc
-
+    agent = make_agent(index)
+    result = Runner.run_sync(agent, query)
     ranking: ProductRanking = result.final_output_as(ProductRanking)
 
     _print_trace(query, result)
@@ -240,7 +196,7 @@ if __name__ == "__main__":
     index = build_index(products)
     print("Index ready.\n")
 
-    query = "desk lamp"
+    query = "blue sectional sofa"
     print(f"Query: '{query}'\n")
     results = agent_search(query, index, k=5)
     print("\nFinal results:")
